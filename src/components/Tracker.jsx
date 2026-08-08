@@ -1,11 +1,41 @@
 import { useState, useEffect, useCallback } from "react";
-import { ChevronLeft, ChevronRight, Check } from "lucide-react";
+import { ChevronLeft, ChevronRight, Check, Sunrise, Flame, AlertTriangle } from "lucide-react";
 import { C, displayFont, monoFont, DAYS, DAY_ORDER, DAY_SHORT, WARMUP, allExercisesFor, totalExercisesFor, sectionOf } from "../workoutData";
 import { getItem, setItem } from "../storage";
 import { Section } from "./shared";
 
+const USER_NAME = "NUPUR";
+
 function todayStr() {
   return new Date().toISOString().slice(0, 10);
+}
+
+function GreetingBanner({ todayComplete, missedDays }) {
+  let tone = { Icon: Sunrise, color: C.main, subtitle: "We can do it today." };
+  if (todayComplete) {
+    tone = { Icon: Flame, color: C.mobility, subtitle: "We crushed it today!" };
+  } else if (missedDays > 0) {
+    tone = {
+      Icon: AlertTriangle,
+      color: C.danger,
+      subtitle: `Workout missed for ${missedDays} day${missedDays > 1 ? "s" : ""}.`,
+    };
+  }
+  const { Icon, color, subtitle } = tone;
+
+  return (
+    <div className="rounded-lg p-3 mb-4 flex items-center gap-3" style={{ background: C.card, border: `1px solid ${color}` }}>
+      <div className="w-9 h-9 rounded-full flex items-center justify-center shrink-0" style={{ background: color, color: "#14171A" }}>
+        <Icon size={17} />
+      </div>
+      <div className="min-w-0">
+        <div className="text-sm font-bold" style={{ fontFamily: displayFont, color: C.text, letterSpacing: "0.02em" }}>
+          WELCOME BACK, {USER_NAME}
+        </div>
+        <div className="text-xs mt-0.5" style={{ color }}>{subtitle}</div>
+      </div>
+    </div>
+  );
 }
 
 export default function Tracker() {
@@ -13,9 +43,30 @@ export default function Tracker() {
   const [progress, setProgress] = useState({});
   const [weekMarks, setWeekMarks] = useState({});
   const [loaded, setLoaded] = useState(false);
+  const [missedDays, setMissedDays] = useState(0);
   const today = todayStr();
 
   const storageKey = `log:${today}:${currentDay}`;
+
+  // Streak of consecutive no-activity days immediately before today, for the
+  // greeting banner. Only counts if there's real history — a brand-new user
+  // with no logs yet shouldn't see "missed" messaging.
+  useEffect(() => {
+    (async () => {
+      let missed = 0;
+      let sawAnyLog = false;
+      for (let i = 1; i <= 30; i++) {
+        const dt = new Date();
+        dt.setDate(dt.getDate() - i);
+        const key = dt.toISOString().slice(0, 10);
+        const log = await getItem(`daylog:${key}`);
+        if (log) sawAnyLog = true;
+        if (log && log.completed > 0) break;
+        missed += 1;
+      }
+      setMissedDays(sawAnyLog ? missed : 0);
+    })();
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -78,6 +129,9 @@ export default function Tracker() {
     return ex && progress[k] >= ex.sets;
   }).length;
 
+  const todayMark = weekMarks[today];
+  const todayComplete = !!(todayMark && todayMark.total > 0 && todayMark.completed >= todayMark.total);
+
   const dayIdx = DAY_ORDER.indexOf(currentDay);
   const goRel = (delta) => {
     const next = DAY_ORDER[(dayIdx + delta + DAY_ORDER.length) % DAY_ORDER.length];
@@ -112,6 +166,8 @@ export default function Tracker() {
           </div>
         </div>
       </div>
+
+      <GreetingBanner todayComplete={todayComplete} missedDays={missedDays} />
 
       <div className="flex items-center justify-between mb-5 rounded-lg p-2" style={{ background: C.card, border: `1px solid ${C.border}` }}>
         {weekLetters.map((w) => {
