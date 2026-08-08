@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
-import { Flame, Wind, Dumbbell, Activity, TrendingUp } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Flame, Wind, Dumbbell, Activity, TrendingUp, Download, Upload } from "lucide-react";
 import { C, displayFont, monoFont, DAYS, DAY_SHORT } from "../workoutData";
 import { getItem } from "../storage";
+import { buildExportBlob, downloadExport, importFromFile } from "../dataTransfer";
 
 function dateKey(d) {
   return d.toISOString().slice(0, 10);
@@ -118,43 +119,115 @@ function SectionBalanceChart({ totals }) {
   );
 }
 
+function SyncCard({ onImported }) {
+  const fileInputRef = useRef(null);
+  const [status, setStatus] = useState(null);
+  const [busy, setBusy] = useState(false);
+
+  const handleExport = async () => {
+    setBusy(true);
+    try {
+      const blob = await buildExportBlob();
+      downloadExport(blob);
+      setStatus({ ok: true, text: "Exported. Send that file to your other device (AirDrop, email, etc.)." });
+    } catch {
+      setStatus({ ok: false, text: "Couldn't export — try again." });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleFileChosen = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setBusy(true);
+    try {
+      const count = await importFromFile(file);
+      setStatus({ ok: true, text: `Imported ${count} record${count === 1 ? "" : "s"}. Dashboard updated.` });
+      onImported && onImported();
+    } catch (err) {
+      setStatus({ ok: false, text: err.message || "That file doesn't look like a Daily Trainer export." });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="rounded-lg p-3" style={{ background: C.card, border: `1px solid ${C.border}` }}>
+      <div className="text-xs font-bold tracking-wider uppercase mb-1" style={{ color: C.text, letterSpacing: "0.08em" }}>
+        Sync across devices
+      </div>
+      <div className="text-[11px] mb-3" style={{ color: C.muted }}>
+        Progress is saved on this device only. Export a file here, then import it on your other device to bring the dashboard up to date.
+      </div>
+      <div className="flex gap-2">
+        <button
+          onClick={handleExport}
+          disabled={busy}
+          className="flex-1 flex items-center justify-center gap-1.5 text-xs px-3 py-2 rounded-md font-medium"
+          style={{ background: C.main, color: "#14171A", opacity: busy ? 0.6 : 1 }}
+        >
+          <Download size={13} /> Export
+        </button>
+        <button
+          onClick={() => fileInputRef.current?.click()}
+          disabled={busy}
+          className="flex-1 flex items-center justify-center gap-1.5 text-xs px-3 py-2 rounded-md font-medium"
+          style={{ background: C.cardAlt, color: C.text, border: `1px solid ${C.border}`, opacity: busy ? 0.6 : 1 }}
+        >
+          <Upload size={13} /> Import
+        </button>
+        <input ref={fileInputRef} type="file" accept="application/json" onChange={handleFileChosen} className="hidden" />
+      </div>
+      {status && (
+        <div className="mt-2 text-[11px]" style={{ color: status.ok ? C.mobility : C.danger }}>
+          {status.text}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function Dashboard() {
   const [days, setDays] = useState(null);
   const [streak, setStreak] = useState(0);
 
-  useEffect(() => {
-    (async () => {
-      const today = new Date();
-      const list = [];
-      for (let i = 6; i >= 0; i--) {
-        const dt = new Date(today);
-        dt.setDate(today.getDate() - i);
-        const key = dateKey(dt);
-        const log = await getItem(`daylog:${key}`);
-        list.push({
-          key,
-          letter: dt.toLocaleDateString(undefined, { weekday: "narrow" }),
-          isToday: i === 0,
-          hasLog: !!log,
-          dayKey: log?.day,
-          completed: log?.completed || 0,
-          total: log?.total || 0,
-          setsBySection: log?.setsBySection || { warmup: 0, main: 0, dumbbell: 0, mobility: 0 },
-        });
-      }
-      setDays(list);
+  const loadData = async () => {
+    const today = new Date();
+    const list = [];
+    for (let i = 6; i >= 0; i--) {
+      const dt = new Date(today);
+      dt.setDate(today.getDate() - i);
+      const key = dateKey(dt);
+      const log = await getItem(`daylog:${key}`);
+      list.push({
+        key,
+        letter: dt.toLocaleDateString(undefined, { weekday: "narrow" }),
+        isToday: i === 0,
+        hasLog: !!log,
+        dayKey: log?.day,
+        completed: log?.completed || 0,
+        total: log?.total || 0,
+        setsBySection: log?.setsBySection || { warmup: 0, main: 0, dumbbell: 0, mobility: 0 },
+      });
+    }
+    setDays(list);
 
-      // current streak: walk backward from today
-      let s = 0;
-      for (let i = 0; i < 60; i++) {
-        const dt = new Date(today);
-        dt.setDate(today.getDate() - i);
-        const log = await getItem(`daylog:${dateKey(dt)}`);
-        if (log && log.completed > 0) s += 1;
-        else break;
-      }
-      setStreak(s);
-    })();
+    // current streak: walk backward from today
+    let s = 0;
+    for (let i = 0; i < 60; i++) {
+      const dt = new Date(today);
+      dt.setDate(today.getDate() - i);
+      const log = await getItem(`daylog:${dateKey(dt)}`);
+      if (log && log.completed > 0) s += 1;
+      else break;
+    }
+    setStreak(s);
+  };
+
+  useEffect(() => {
+    loadData();
   }, []);
 
   if (!days) {
@@ -197,9 +270,11 @@ export default function Dashboard() {
         <SectionBalanceChart totals={sectionTotals} />
       </div>
 
-      <div className="text-[11px] text-center mt-2" style={{ color: C.faint }}>
+      <div className="text-[11px] text-center mb-4" style={{ color: C.faint }}>
         {totalSets} total sets logged in the last 7 days.
       </div>
+
+      <SyncCard onImported={loadData} />
     </div>
   );
 }
