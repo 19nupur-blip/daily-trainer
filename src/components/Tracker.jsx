@@ -1,0 +1,200 @@
+import { useState, useEffect, useCallback } from "react";
+import { ChevronLeft, ChevronRight, Check } from "lucide-react";
+import { C, displayFont, monoFont, DAYS, DAY_ORDER, DAY_SHORT, WARMUP, allExercisesFor, totalExercisesFor, sectionOf } from "../workoutData";
+import { getItem, setItem } from "../storage";
+import { Section } from "./shared";
+
+function todayStr() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+export default function Tracker() {
+  const [currentDay, setCurrentDay] = useState("day1");
+  const [progress, setProgress] = useState({});
+  const [weekMarks, setWeekMarks] = useState({});
+  const [loaded, setLoaded] = useState(false);
+  const today = todayStr();
+
+  const storageKey = `log:${today}:${currentDay}`;
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoaded(false);
+    (async () => {
+      const val = await getItem(storageKey);
+      if (!cancelled) {
+        setProgress(val || {});
+        setLoaded(true);
+      }
+    })();
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentDay]);
+
+  useEffect(() => {
+    (async () => {
+      const marks = {};
+      const d = new Date();
+      for (let i = 0; i < 7; i++) {
+        const dt = new Date(d);
+        dt.setDate(d.getDate() - i);
+        const key = dt.toISOString().slice(0, 10);
+        marks[key] = await getItem(`daylog:${key}`);
+      }
+      setWeekMarks(marks);
+    })();
+  }, [progress]);
+
+  const persist = useCallback(async (nextProgress) => {
+    await setItem(storageKey, nextProgress);
+  }, [storageKey]);
+
+  const dayDef = DAYS[currentDay];
+  const totalExercises = totalExercisesFor(currentDay);
+
+  const handleLog = useCallback((id, value) => {
+    setProgress((prev) => {
+      const next = { ...prev, [id]: value };
+      persist(next);
+      (async () => {
+        const allEx = allExercisesFor(currentDay);
+        const completed = allEx.filter((e) => (next[e.id] || 0) >= e.sets).length;
+        const setsBySection = { warmup: 0, main: 0, dumbbell: 0, mobility: 0 };
+        for (const ex of allEx) {
+          const done = next[ex.id] || 0;
+          setsBySection[sectionOf(currentDay, ex.id)] += done;
+        }
+        const summary = { day: currentDay, completed, total: totalExercises, setsBySection, updatedAt: Date.now() };
+        await setItem(`daylog:${today}`, summary);
+        setWeekMarks((m) => ({ ...m, [today]: summary }));
+      })();
+      return next;
+    });
+  }, [persist, currentDay, today, totalExercises]);
+
+  const doneCount = Object.keys(progress).filter((k) => {
+    const allEx = allExercisesFor(currentDay);
+    const ex = allEx.find((e) => e.id === k);
+    return ex && progress[k] >= ex.sets;
+  }).length;
+
+  const dayIdx = DAY_ORDER.indexOf(currentDay);
+  const goRel = (delta) => {
+    const next = DAY_ORDER[(dayIdx + delta + DAY_ORDER.length) % DAY_ORDER.length];
+    setCurrentDay(next);
+  };
+
+  const weekLetters = [];
+  {
+    const d = new Date();
+    for (let i = 6; i >= 0; i--) {
+      const dt = new Date(d);
+      dt.setDate(d.getDate() - i);
+      weekLetters.push({
+        key: dt.toISOString().slice(0, 10),
+        letter: dt.toLocaleDateString(undefined, { weekday: "narrow" }),
+        isToday: i === 0,
+      });
+    }
+  }
+
+  const Icon = dayDef.icon;
+
+  return (
+    <div className="w-full max-w-md mx-auto px-4 pt-5 pb-6">
+      <div className="flex items-center justify-between mb-4">
+        <div>
+          <div className="text-xl font-bold tracking-tight" style={{ fontFamily: displayFont, color: C.text, letterSpacing: "0.02em" }}>
+            DAILY TRAINER
+          </div>
+          <div className="text-xs" style={{ color: C.muted }}>
+            {new Date().toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" })}
+          </div>
+        </div>
+      </div>
+
+      <div className="flex items-center justify-between mb-5 rounded-lg p-2" style={{ background: C.card, border: `1px solid ${C.border}` }}>
+        {weekLetters.map((w) => {
+          const mark = weekMarks[w.key];
+          const active = mark && mark.completed > 0;
+          const full = mark && mark.total > 0 && mark.completed >= mark.total;
+          return (
+            <div key={w.key} className="flex flex-col items-center gap-1">
+              <span className="text-[10px]" style={{ color: w.isToday ? C.text : C.faint }}>{w.letter}</span>
+              <div
+                className="w-6 h-6 rounded-full flex items-center justify-center"
+                style={{
+                  background: full ? C.mobility : active ? C.main : "transparent",
+                  border: `1px solid ${full ? C.mobility : active ? C.main : C.border}`,
+                }}
+              >
+                {full && <Check size={11} color="#14171A" />}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      <div className="flex items-center gap-2 mb-4">
+        <button onClick={() => goRel(-1)} className="w-8 h-8 rounded-md flex items-center justify-center shrink-0" style={{ background: C.card, border: `1px solid ${C.border}`, color: C.muted }}>
+          <ChevronLeft size={16} />
+        </button>
+        <div className="flex-1 flex gap-1.5 overflow-x-auto">
+          {DAY_ORDER.map((d) => (
+            <button
+              key={d}
+              onClick={() => setCurrentDay(d)}
+              className="px-3 py-1.5 rounded-md text-xs font-semibold shrink-0"
+              style={{
+                background: d === currentDay ? DAYS[d].color : C.card,
+                color: d === currentDay ? "#14171A" : C.muted,
+                border: `1px solid ${d === currentDay ? DAYS[d].color : C.border}`,
+              }}
+            >
+              {DAY_SHORT[d]}
+            </button>
+          ))}
+        </div>
+        <button onClick={() => goRel(1)} className="w-8 h-8 rounded-md flex items-center justify-center shrink-0" style={{ background: C.card, border: `1px solid ${C.border}`, color: C.muted }}>
+          <ChevronRight size={16} />
+        </button>
+      </div>
+
+      <div className="flex items-center justify-between mb-4">
+        <div className="flex items-center gap-2">
+          <div className="w-8 h-8 rounded-md flex items-center justify-center" style={{ background: dayDef.color, color: "#14171A" }}>
+            <Icon size={16} />
+          </div>
+          <div>
+            <div className="text-sm font-bold" style={{ color: C.text }}>{dayDef.title}</div>
+            <div className="text-[11px]" style={{ color: C.muted, fontFamily: monoFont }}>{doneCount}/{totalExercises} exercises done</div>
+          </div>
+        </div>
+      </div>
+
+      {!loaded ? (
+        <div className="text-xs text-center py-10" style={{ color: C.muted }}>Loading…</div>
+      ) : (
+        <>
+          {currentDay !== "rest" && (
+            <Section title="Warm-up (before workout)" color={C.warmup} exercises={WARMUP} progress={progress} onLog={handleLog} />
+          )}
+          <Section title="Main workout (bodyweight)" color={dayDef.color} exercises={dayDef.main} progress={progress} onLog={handleLog} />
+          <Section
+            title="Dumbbell add-on (optional, free weights only)"
+            color={C.dumbbell}
+            exercises={dayDef.dumbbell}
+            progress={progress}
+            onLog={handleLog}
+            note="Progressive overload: once every set feels easy at the top of the rep range, increase the weight by the smallest jump available (or add 1-2 reps/set first). Aim to progress roughly every 1-2 weeks."
+          />
+          <Section title="Mobility cool-down (after workout)" color={C.mobility} exercises={dayDef.mobility} progress={progress} onLog={handleLog} />
+        </>
+      )}
+
+      <div className="text-[11px] text-center mt-4" style={{ color: C.faint }}>
+        Tap the link icon on any exercise for a form reference. Progress saves automatically for today.
+      </div>
+    </div>
+  );
+}
