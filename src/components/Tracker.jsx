@@ -132,6 +132,14 @@ export default function Tracker() {
   const todayMark = weekMarks[today];
   const todayComplete = !!(todayMark && todayMark.total > 0 && todayMark.completed >= todayMark.total);
 
+  // Day-plans (D1-D5/Rest) fully completed at least once in the last 7 days,
+  // so the tab strip keeps showing "done" all week, not just on the day it happened.
+  const completedDaysThisWeek = new Set(
+    Object.values(weekMarks)
+      .filter((m) => m && m.total > 0 && m.completed >= m.total)
+      .map((m) => m.day)
+  );
+
   const dayIdx = DAY_ORDER.indexOf(currentDay);
   const goRel = (delta) => {
     const next = DAY_ORDER[(dayIdx + delta + DAY_ORDER.length) % DAY_ORDER.length];
@@ -200,7 +208,7 @@ export default function Tracker() {
             <button
               key={d}
               onClick={() => setCurrentDay(d)}
-              className="px-3 py-1.5 rounded-md text-xs font-semibold shrink-0"
+              className="relative px-3 py-1.5 rounded-md text-xs font-semibold shrink-0"
               style={{
                 background: d === currentDay ? DAYS[d].color : C.card,
                 color: d === currentDay ? "#14171A" : C.muted,
@@ -208,6 +216,15 @@ export default function Tracker() {
               }}
             >
               {DAY_SHORT[d]}
+              {completedDaysThisWeek.has(d) && (
+                <span
+                  className="absolute -top-1.5 -right-1.5 w-3.5 h-3.5 rounded-full flex items-center justify-center"
+                  style={{ background: C.mobility, border: `1px solid ${C.bg}` }}
+                  aria-label={`${DAY_SHORT[d]} completed this week`}
+                >
+                  <Check size={9} color="#14171A" />
+                </span>
+              )}
             </button>
           ))}
         </div>

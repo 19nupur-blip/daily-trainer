@@ -162,6 +162,16 @@ export function ExerciseCard({ ex, done, onLog, sectionColor }) {
             <Check size={13} /> Done
           </div>
         )}
+        {ex.timed && done > 0 && (
+          <button
+            onClick={() => onLog(0)}
+            className="text-xs px-2.5 py-1.5 rounded-md font-medium flex items-center gap-1"
+            style={{ background: C.cardAlt, color: C.muted, border: `1px solid ${C.border}` }}
+            aria-label={`Reset logged progress for ${ex.name}`}
+          >
+            <RotateCcw size={12} /> Reset
+          </button>
+        )}
         {showRest && !complete && <RestBadge seconds={60} onDone={() => setShowRest(false)} />}
       </div>
     </div>

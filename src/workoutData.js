@@ -59,7 +59,7 @@ export const DAYS = {
       { id: "d2e1", name: "Jumping jacks (1 min on / 1 min off)", sets: 5, timed: true, target: 60, label: "5 rounds" },
       { id: "d2e2", name: "Mountain climbers", sets: 3, timed: false, label: "20 reps" },
       { id: "d2e3", name: "Bicycle crunches", sets: 3, timed: false, label: "20 reps" },
-      { id: "d2e4", name: "Side plank", sets: 2, timed: true, target: 20, label: "20 sec/side" },
+      { id: "d2e4", name: "Side plank", timed: true, target: 20, label: "20 sec", perSide: true },
     ],
     dumbbell: [
       { id: "d2db1", name: "Dumbbell thrusters", sets: 3, timed: false, label: "10 reps" },
@@ -111,10 +111,10 @@ export const DAYS = {
       { id: "d4db3", name: "Weighted step-ups", sets: 3, timed: false, label: "10 reps/leg" },
     ],
     mobility: [
-      { id: "d4m1", name: "Hip flexor stretch", sets: 1, timed: true, target: 30, label: "30 sec/side" },
-      { id: "d4m2", name: "Hamstring stretch", sets: 1, timed: true, target: 30, label: "30 sec/side" },
-      { id: "d4m3", name: "Spinal twist", sets: 1, timed: true, target: 30, label: "30 sec/side" },
-      { id: "d4m4", name: "Calf stretch", sets: 1, timed: true, target: 30, label: "30 sec/side" },
+      { id: "d4m1", name: "Hip flexor stretch", timed: true, target: 30, label: "30 sec", perSide: true },
+      { id: "d4m2", name: "Hamstring stretch", timed: true, target: 30, label: "30 sec", perSide: true },
+      { id: "d4m3", name: "Spinal twist", timed: true, target: 30, label: "30 sec", perSide: true },
+      { id: "d4m4", name: "Calf stretch", timed: true, target: 30, label: "30 sec", perSide: true },
     ],
   },
   day5: {
@@ -130,7 +130,7 @@ export const DAYS = {
       { id: "d5m1", name: "Hip circles", sets: 1, timed: false, label: "8/side" },
       { id: "d5m2", name: "90/90 hip switches", sets: 1, timed: false, label: "6/side" },
       { id: "d5m3", name: "Deep squat hold", sets: 1, timed: true, target: 45, label: "45 sec" },
-      { id: "d5m4", name: "Hamstring + calf stretch", sets: 1, timed: true, target: 30, label: "30 sec/side" },
+      { id: "d5m4", name: "Hamstring + calf stretch", timed: true, target: 30, label: "30 sec", perSide: true },
     ],
   },
   rest: {
@@ -144,13 +144,36 @@ export const DAYS = {
       { id: "r4", name: "Hip circles", sets: 1, timed: false, label: "8/side" },
       { id: "r5", name: "90/90 hip switches", sets: 1, timed: false, label: "6/side" },
       { id: "r6", name: "Deep squat hold", sets: 1, timed: true, target: 45, label: "45 sec" },
-      { id: "r7", name: "Hamstring + calf stretch", sets: 1, timed: true, target: 30, label: "30 sec/side" },
+      { id: "r7", name: "Hamstring + calf stretch", timed: true, target: 30, label: "30 sec", perSide: true },
       { id: "r8", name: "Ankle circles", sets: 1, timed: false, label: "10/side each direction" },
     ],
     dumbbell: [],
     mobility: [],
   },
 };
+
+// Exercises flagged `perSide` are logged and timed independently per leg/side
+// rather than sharing one anonymous timer across both — split each into a
+// distinct Left/Right entry before the app ever reads DAYS.
+function expandPerSide(list) {
+  const out = [];
+  for (const ex of list) {
+    if (ex.perSide) {
+      const { perSide: _drop, ...base } = ex;
+      out.push({ ...base, id: base.id + "l", name: `${base.name} — Left`, sets: 1 });
+      out.push({ ...base, id: base.id + "r", name: `${base.name} — Right`, sets: 1 });
+    } else {
+      out.push(ex);
+    }
+  }
+  return out;
+}
+
+for (const dayKey of Object.keys(DAYS)) {
+  DAYS[dayKey].main = expandPerSide(DAYS[dayKey].main);
+  DAYS[dayKey].dumbbell = expandPerSide(DAYS[dayKey].dumbbell);
+  DAYS[dayKey].mobility = expandPerSide(DAYS[dayKey].mobility);
+}
 
 export const DAY_ORDER = ["day1", "day2", "day3", "day4", "day5", "rest"];
 export const DAY_SHORT = { day1: "D1", day2: "D2", day3: "D3", day4: "D4", day5: "D5", rest: "Rest" };
