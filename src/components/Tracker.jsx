@@ -1,6 +1,6 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { ChevronLeft, ChevronRight, Check, Sunrise, Flame, AlertTriangle } from "lucide-react";
-import { C, displayFont, monoFont, DAYS, DAY_ORDER, DAY_SHORT, WARMUP, allExercisesFor, totalExercisesFor, sectionOf } from "../workoutData";
+import { C, displayFont, monoFont, DAYS, DAY_ORDER, DAY_SHORT, WARMUP, allExercisesFor, totalExercisesFor, sectionOf, isDayDone } from "../workoutData";
 import { getItem, setItem } from "../storage";
 import { Section } from "./shared";
 
@@ -48,6 +48,11 @@ export default function Tracker() {
 
   const storageKey = `log:${today}:${currentDay}`;
 
+  // Lets handleLog/handleToggleManualComplete read the latest weekMarks
+  // without needing weekMarks in their own dependency arrays.
+  const weekMarksRef = useRef(weekMarks);
+  useEffect(() => { weekMarksRef.current = weekMarks; }, [weekMarks]);
+
   // Streak of consecutive no-activity days immediately before today, for the
   // greeting banner. Only counts if there's real history — a brand-new user
   // with no logs yet shouldn't see "missed" messaging.
@@ -61,7 +66,7 @@ export default function Tracker() {
         const key = dt.toISOString().slice(0, 10);
         const log = await getItem(`daylog:${key}`);
         if (log) sawAnyLog = true;
-        if (log && log.completed > 0) break;
+        if (log && (log.completed > 0 || log.manuallyCompleted)) break;
         missed += 1;
       }
       setMissedDays(sawAnyLog ? missed : 0);
@@ -103,9 +108,10 @@ export default function Tracker() {
   const dayDef = DAYS[currentDay];
   const totalExercises = totalExercisesFor(currentDay);
 
-  const handleLog = useCallback((id, value) => {
+  const handleLog = useCallback((id, value, reps) => {
     setProgress((prev) => {
       const next = { ...prev, [id]: value };
+      if (reps !== undefined) next[`${id}__reps`] = reps;
       persist(next);
       (async () => {
         const allEx = allExercisesFor(currentDay);
@@ -115,7 +121,14 @@ export default function Tracker() {
           const done = next[ex.id] || 0;
           setsBySection[sectionOf(currentDay, ex.id)] += done;
         }
-        const summary = { day: currentDay, completed, total: totalExercises, setsBySection, updatedAt: Date.now() };
+        const summary = {
+          day: currentDay,
+          completed,
+          total: totalExercises,
+          setsBySection,
+          manuallyCompleted: weekMarksRef.current[today]?.manuallyCompleted || false,
+          updatedAt: Date.now(),
+        };
         await setItem(`daylog:${today}`, summary);
         setWeekMarks((m) => ({ ...m, [today]: summary }));
       })();
@@ -129,14 +142,27 @@ export default function Tracker() {
     return ex && progress[k] >= ex.sets;
   }).length;
 
+  const handleToggleManualComplete = useCallback(async () => {
+    const base = weekMarksRef.current[today] || {
+      day: currentDay,
+      completed: doneCount,
+      total: totalExercises,
+      setsBySection: { warmup: 0, main: 0, dumbbell: 0, mobility: 0 },
+    };
+    const summary = { ...base, manuallyCompleted: !base.manuallyCompleted, updatedAt: Date.now() };
+    await setItem(`daylog:${today}`, summary);
+    setWeekMarks((m) => ({ ...m, [today]: summary }));
+  }, [today, currentDay, totalExercises, doneCount]);
+
   const todayMark = weekMarks[today];
-  const todayComplete = !!(todayMark && todayMark.total > 0 && todayMark.completed >= todayMark.total);
+  const todayComplete = isDayDone(todayMark);
+  const todayNaturallyFull = !!(todayMark && todayMark.total > 0 && todayMark.completed >= todayMark.total);
 
   // Day-plans (D1-D5/Rest) fully completed at least once in the last 7 days,
   // so the tab strip keeps showing "done" all week, not just on the day it happened.
   const completedDaysThisWeek = new Set(
     Object.values(weekMarks)
-      .filter((m) => m && m.total > 0 && m.completed >= m.total)
+      .filter((m) => isDayDone(m))
       .map((m) => m.day)
   );
 
@@ -180,8 +206,8 @@ export default function Tracker() {
       <div className="flex items-center justify-between mb-5 rounded-lg p-2" style={{ background: C.card, border: `1px solid ${C.border}` }}>
         {weekLetters.map((w) => {
           const mark = weekMarks[w.key];
-          const active = mark && mark.completed > 0;
-          const full = mark && mark.total > 0 && mark.completed >= mark.total;
+          const active = mark && (mark.completed > 0 || mark.manuallyCompleted);
+          const full = isDayDone(mark);
           return (
             <div key={w.key} className="flex flex-col items-center gap-1">
               <span className="text-[10px]" style={{ color: w.isToday ? C.text : C.faint }}>{w.letter}</span>
@@ -218,11 +244,11 @@ export default function Tracker() {
               {DAY_SHORT[d]}
               {completedDaysThisWeek.has(d) && (
                 <span
-                  className="absolute -top-1.5 -right-1.5 w-3.5 h-3.5 rounded-full flex items-center justify-center"
-                  style={{ background: C.mobility, border: `1px solid ${C.bg}` }}
+                  className="absolute top-0.5 right-0.5 w-2.5 h-2.5 rounded-full flex items-center justify-center"
+                  style={{ background: C.mobility }}
                   aria-label={`${DAY_SHORT[d]} completed this week`}
                 >
-                  <Check size={9} color="#14171A" />
+                  <Check size={7} color="#14171A" strokeWidth={3} />
                 </span>
               )}
             </button>
@@ -233,16 +259,29 @@ export default function Tracker() {
         </button>
       </div>
 
-      <div className="flex items-center justify-between mb-4">
-        <div className="flex items-center gap-2">
-          <div className="w-8 h-8 rounded-md flex items-center justify-center" style={{ background: dayDef.color, color: "#14171A" }}>
+      <div className="flex items-center justify-between mb-4 gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <div className="w-8 h-8 rounded-md flex items-center justify-center shrink-0" style={{ background: dayDef.color, color: "#14171A" }}>
             <Icon size={16} />
           </div>
-          <div>
-            <div className="text-sm font-bold" style={{ color: C.text }}>{dayDef.title}</div>
+          <div className="min-w-0">
+            <div className="text-sm font-bold truncate" style={{ color: C.text }}>{dayDef.title}</div>
             <div className="text-[11px]" style={{ color: C.muted, fontFamily: monoFont }}>{doneCount}/{totalExercises} exercises done</div>
           </div>
         </div>
+        {!todayNaturallyFull && (
+          <button
+            onClick={handleToggleManualComplete}
+            className="text-[11px] px-2.5 py-1.5 rounded-md font-medium flex items-center gap-1 shrink-0"
+            style={
+              todayMark?.manuallyCompleted
+                ? { background: C.mobility, color: "#14171A" }
+                : { background: C.cardAlt, color: C.muted, border: `1px solid ${C.border}` }
+            }
+          >
+            {todayMark?.manuallyCompleted ? (<><Check size={12} /> Marked complete</>) : "Mark day complete"}
+          </button>
+        )}
       </div>
 
       {!loaded ? (

@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from "react";
-import { Play, Pause, RotateCcw, ExternalLink, Check, Info } from "lucide-react";
+import { Play, Pause, RotateCcw, ExternalLink, Check, Info, Minus, Plus } from "lucide-react";
 import { C, monoFont } from "../workoutData";
 
 export function fmt(sec) {
@@ -112,15 +112,22 @@ export function RestBadge({ seconds, onDone }) {
   );
 }
 
-export function ExerciseCard({ ex, done, onLog, sectionColor }) {
+export function ExerciseCard({ ex, done, reps, onLog, sectionColor }) {
   const [showRest, setShowRest] = useState(false);
+  const [repsInput, setRepsInput] = useState(() => parseInt(ex.label, 10) || 1);
   const complete = done >= ex.sets;
+  const repsLog = reps || [];
 
   const logSet = useCallback(() => {
     if (done >= ex.sets) return;
-    onLog(Math.min(done + 1, ex.sets));
+    if (ex.timed) {
+      onLog(Math.min(done + 1, ex.sets));
+    } else {
+      onLog(Math.min(done + 1, ex.sets), [...repsLog, repsInput]);
+    }
     if (done + 1 < ex.sets) setShowRest(true);
-  }, [done, ex.sets, onLog]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [done, ex.sets, ex.timed, onLog, repsInput]);
 
   return (
     <div className="rounded-lg p-3 mb-2" style={{ background: C.card, border: `1px solid ${C.border}`, opacity: complete ? 0.6 : 1 }}>
@@ -150,9 +157,38 @@ export function ExerciseCard({ ex, done, onLog, sectionColor }) {
         <span className="text-xs ml-1" style={{ color: C.faint, fontFamily: monoFont }}>{done}/{ex.sets}</span>
       </div>
 
+      {!ex.timed && repsLog.length > 0 && (
+        <div className="text-[11px] mt-1" style={{ color: C.faint, fontFamily: monoFont }}>
+          Logged: {repsLog.join(", ")} reps
+        </div>
+      )}
+
       {ex.timed && !complete && <ExerciseTimer target={ex.target} color={sectionColor} onComplete={logSet} />}
 
-      <div className="flex items-center gap-2 mt-2">
+      {!ex.timed && !complete && (
+        <div className="flex items-center gap-1.5 mt-2">
+          <span className="text-xs" style={{ color: C.muted }}>Reps done:</span>
+          <button
+            onClick={() => setRepsInput((r) => Math.max(0, r - 1))}
+            className="w-6 h-6 rounded flex items-center justify-center shrink-0"
+            style={{ background: C.cardAlt, color: C.muted, border: `1px solid ${C.border}` }}
+            aria-label="Decrease reps"
+          >
+            <Minus size={11} />
+          </button>
+          <span className="text-xs w-6 text-center" style={{ color: C.text, fontFamily: monoFont }}>{repsInput}</span>
+          <button
+            onClick={() => setRepsInput((r) => r + 1)}
+            className="w-6 h-6 rounded flex items-center justify-center shrink-0"
+            style={{ background: C.cardAlt, color: C.muted, border: `1px solid ${C.border}` }}
+            aria-label="Increase reps"
+          >
+            <Plus size={11} />
+          </button>
+        </div>
+      )}
+
+      <div className="flex items-center gap-2 mt-2 flex-wrap">
         {!complete ? (
           <button onClick={logSet} className="text-xs px-3 py-1.5 rounded-md font-medium" style={{ background: sectionColor, color: "#14171A" }}>
             {ex.timed ? "Mark set done" : "Log set"}
@@ -162,9 +198,9 @@ export function ExerciseCard({ ex, done, onLog, sectionColor }) {
             <Check size={13} /> Done
           </div>
         )}
-        {ex.timed && done > 0 && (
+        {done > 0 && (
           <button
-            onClick={() => onLog(0)}
+            onClick={() => onLog(0, [])}
             className="text-xs px-2.5 py-1.5 rounded-md font-medium flex items-center gap-1"
             style={{ background: C.cardAlt, color: C.muted, border: `1px solid ${C.border}` }}
             aria-label={`Reset logged progress for ${ex.name}`}
@@ -193,7 +229,14 @@ export function Section({ title, color, exercises, progress, onLog, note }) {
         </div>
       )}
       {exercises.map((ex) => (
-        <ExerciseCard key={ex.id} ex={ex} done={progress[ex.id] || 0} sectionColor={color} onLog={(v) => onLog(ex.id, v)} />
+        <ExerciseCard
+          key={ex.id}
+          ex={ex}
+          done={progress[ex.id] || 0}
+          reps={progress[`${ex.id}__reps`]}
+          sectionColor={color}
+          onLog={(v, r) => onLog(ex.id, v, r)}
+        />
       ))}
     </div>
   );

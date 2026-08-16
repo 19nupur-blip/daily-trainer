@@ -82,6 +82,9 @@ function WeeklyBarChart({ days }) {
             <>
               <span style={{ color: C.text, fontWeight: 600 }}>{DAYS[days[active].dayKey]?.title || days[active].dayKey}</span>
               {" — "}{days[active].completed}/{days[active].total} exercises completed
+              {days[active].manuallyCompleted && (
+                <span style={{ color: C.mobility }}> · marked complete</span>
+              )}
             </>
           ) : (
             "No workout logged this day"
@@ -209,6 +212,7 @@ export default function Dashboard() {
         dayKey: log?.day,
         completed: log?.completed || 0,
         total: log?.total || 0,
+        manuallyCompleted: !!log?.manuallyCompleted,
         setsBySection: log?.setsBySection || { warmup: 0, main: 0, dumbbell: 0, mobility: 0 },
       });
     }
@@ -220,7 +224,7 @@ export default function Dashboard() {
       const dt = new Date(today);
       dt.setDate(today.getDate() - i);
       const log = await getItem(`daylog:${dateKey(dt)}`);
-      if (log && log.completed > 0) s += 1;
+      if (log && (log.completed > 0 || log.manuallyCompleted)) s += 1;
       else break;
     }
     setStreak(s);
@@ -238,7 +242,7 @@ export default function Dashboard() {
   const sumCompleted = withLogs.reduce((a, d) => a + d.completed, 0);
   const sumTotal = withLogs.reduce((a, d) => a + d.total, 0);
   const weeklyPct = sumTotal > 0 ? Math.round((sumCompleted / sumTotal) * 100) : 0;
-  const daysTrained = days.filter((d) => d.completed > 0).length;
+  const daysTrained = days.filter((d) => d.completed > 0 || d.manuallyCompleted).length;
 
   const sectionTotals = { warmup: 0, main: 0, dumbbell: 0, mobility: 0 };
   for (const d of days) {

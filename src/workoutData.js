@@ -201,3 +201,9 @@ export function allExercisesFor(dayKey) {
 export function totalExercisesFor(dayKey) {
   return allExercisesFor(dayKey).length;
 }
+
+// A day counts as "done" either because every exercise was logged, or because
+// the user explicitly closed it out despite leaving some exercises unlogged.
+export function isDayDone(mark) {
+  return !!(mark && (mark.manuallyCompleted || (mark.total > 0 && mark.completed >= mark.total)));
+}
